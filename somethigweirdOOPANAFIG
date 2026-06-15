@@ -1,0 +1,224 @@
+import flet as ft
+from datetime import datetime
+import asyncio
+
+class App:
+    def __init__(self):
+        self.filename: ft.TextField
+        self.choose_file: ft.Button
+        self.previous_name: ft.Text
+        self.previous_text: ft.Text
+        self.name: ft.Text
+        self.text: ft.Text
+        self.next_name: ft.Text
+        self.next_text: ft.Text
+        self.timer_begin: ft.Text
+        self.timer: ft.Text
+        self.timer_end: ft.Text
+
+        self.page: ft.Page
+
+        self.data = ""
+        self.lines = []
+        self.index = 1
+        self.enabled = True
+        self.initial_time = 0
+        self.previous_time = "00:00:00.00"
+        self.time = "00:00:00.00"
+        self.next_time = "00:00:00.00"
+
+    def construct(self, page: ft.Page):
+        self.page = page
+
+        page.title = "Ass Reader"
+        page.add(
+            ft.Column(
+                expand=True,
+                controls=[
+                    ft.Row(
+                        controls=[
+                            setattr(self, 'filename', ft.TextField(
+                                hint_text="Файл субтитров",
+                                read_only=True,
+                                expand=True
+                            )) or self.filename,
+                            setattr(self, 'choose_file', ft.Button(
+                                content="Выбрать",
+                                on_click=self.choose_file_handler
+                            )) or self.choose_file
+                        ]
+                    ),
+                    ft.Column(
+                        expand=True,
+                        alignment=ft.MainAxisAlignment.SPACE_AROUND,
+                        controls=[
+                            ft.Column(
+                                controls=[
+                                    setattr(self, 'previous_name', ft.Text(
+                                        align=ft.Alignment.CENTER,
+                                        text_align=ft.TextAlign.CENTER,
+                                    )) or self.previous_name,
+                                    setattr(self, 'previous_text', ft.Text(
+                                        size=20,
+                                        align=ft.Alignment.CENTER,
+                                        text_align=ft.TextAlign.CENTER,
+                                    )) or self.previous_text,
+                                ]
+                            ),
+                            ft.Column(
+                                controls=[
+                                    setattr(self, 'name', ft.Text(
+                                        align=ft.Alignment.CENTER,
+                                        text_align=ft.TextAlign.CENTER,
+                                    )) or self.name,
+                                    setattr(self, 'text', ft.Text(
+                                        size=20,
+                                        align=ft.Alignment.CENTER,
+                                        text_align=ft.TextAlign.CENTER,
+                                    )) or self.text,
+                                ]
+                            ),
+                            ft.Column(
+                                controls=[
+                                    setattr(self, 'next_name', ft.Text(
+                                        align=ft.Alignment.CENTER,
+                                        text_align=ft.TextAlign.CENTER,
+                                    )) or self.next_name,
+                                    setattr(self, 'next_text', ft.Text(
+                                        size=20,
+                                        align=ft.Alignment.CENTER,
+                                        text_align=ft.TextAlign.CENTER,
+                                    )) or self.next_text,
+                                ]
+                            ),
+                        ],
+                    ),
+                    ft.Row(
+                        controls=[
+                            setattr(self, 'timer_start', ft.Button(
+                                content="Старт",
+                                on_click=self.enable
+                            )) or self.timer_start,
+                            setattr(self, 'timer_begin', ft.Text(
+                                expand=1,
+                                value=self.previous_time,
+                                text_align=ft.TextAlign.CENTER
+                            )) or self.timer_begin,
+                            ft.Text(value="-"),
+                            setattr(self, 'timer', ft.Text(
+                                expand=1,
+                                value=self.time,
+                                text_align=ft.TextAlign.CENTER,
+                                size=16
+                            )) or self.timer,
+                            ft.Text(value="-"),
+                            setattr(self, 'timer_end', ft.Text(
+                                expand=1,
+                                value=self.next_time,
+                                text_align=ft.TextAlign.CENTER
+                            )) or self.timer_end,
+                            setattr(self, 'timer_stop', ft.Button(
+                                content="Стоп",
+                                on_click=self.disable
+                            )) or self.timer_stop,
+                        ]
+                    )
+                ]
+            )
+        )
+
+    async def choose_file_handler(self):
+        file = await ft.FilePicker().pick_files(
+            dialog_title="Выбрать файл",
+            allowed_extensions=['ass'],
+            with_data=True
+        )
+        if file:
+            file = file.pop()
+            
+            self.filename.value = file.path
+            self.filename.update()
+
+            self.data = file.bytes.decode('utf-8')
+            self.parse_data()
+
+    def parse_data(self):
+        lines = self.data.splitlines()
+        index = 0
+        for i in range(0, len(lines)):
+            if(lines[i] == '[Events]'):
+                index = i
+                break
+
+        if(index == len(lines) - 1):
+            return
+        
+        index += 2
+        self.lines = []
+        for i in range(index, len(lines)):
+            parts = lines[i].split(',')
+            begin = datetime.strptime(parts[1], '%H:%M:%S.%f').strftime('%H:%M:%S.%f')[0:11]
+            end = datetime.strptime(parts[2], '%H:%M:%S.%f').strftime('%H:%M:%S.%f')[0:11]
+            name = parts[4]
+            text = ','.join(parts[9:])
+
+            self.lines.append({
+                'begin': begin,
+                'end': end,
+                'name': name,
+                'text': text
+            })
+
+        self.name.value = self.lines[0]['name']
+        self.text.value = self.lines[0]['text']
+        self.next_name.value = self.lines[1]['name']
+        self.next_text.value = self.lines[1]['text']
+        self.next_time = self.lines[1]['begin']
+        self.timer_end.value = self.lines[1]['begin']
+        self.page.update()
+
+    def enable(self):
+        self.enabled = True
+        self.initial_time = datetime.now()
+        self.page.run_task(self.tick_handler)
+
+    def disable(self):
+        self.enabled = False
+
+    async def tick_handler(self):
+        while self.enabled :
+            self.time = (datetime.now() - self.initial_time)
+            self.time = datetime(
+                year=1,
+                month=1,
+                day=1,
+                hour=self.time.seconds//3600,
+                minute=self.time.seconds//60%60,
+                second=self.time.seconds%60,
+                microsecond=self.time.microseconds
+            ).strftime('%H:%M:%S.%f')[0:11]
+            self.timer.value = self.time
+            self.timer.update()
+
+            if self.time > self.next_time:
+                self.index += 1
+                if self.index == len(self.lines):
+                    self.disable()
+                    return
+
+                self.previous_time = self.next_time
+                self.next_time = self.lines[self.index]['begin']
+                self.timer_begin.value = self.previous_time
+                self.timer_end.value = self.next_time
+                self.previous_name.value = self.name.value
+                self.previous_text.value = self.text.value
+                self.name.value = self.next_name.value
+                self.text.value = self.next_text.value
+                self.next_name.value = self.lines[self.index]['name']
+                self.next_text.value = self.lines[self.index]['text']
+
+                self.page.update()
+
+            await asyncio.sleep(0.01)
+
+ft.run(App().construct)
